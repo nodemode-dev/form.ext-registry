@@ -25,7 +25,7 @@ The panel decodes the video in FormEncoder's window, so it takes what a web view
 
 ## Install
 
-Through FormPortal: find Scrub Thumbnails in the catalogue (formai.studio's extension list) and install it for FormEncoder, or sideload `scrub-thumbnails-0.1.0.formpkg` with FormPortal's Install from File. FormEncoder picks it up without a restart: **Extensions > Scrub Thumbnails: Make Scrub Thumbnails** opens the panel in the right-hand dock. FormEncoder 0.7.0 or newer.
+Through FormPortal: find Scrub Thumbnails in the catalogue (formai.tools's extension list) and install it for FormEncoder, or sideload `scrub-thumbnails-0.1.0.formpkg` with FormPortal's Install from File. FormEncoder picks it up without a restart: **Extensions > Scrub Thumbnails: Make Scrub Thumbnails** opens the panel in the right-hand dock. FormEncoder 0.7.0 or newer.
 
 To run it from this folder, point form.ext's Run in App (or a `dev.json` in FormPortal's folder, see FormEncoder's `docs/EXTENSIONS.md`) at `package/`.
 

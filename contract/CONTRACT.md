@@ -1,12 +1,12 @@
 # Form Extension Contract, API 1
 
-One contract for every Form app that loads extensions. FormPortal installs a package, the app loads it, form.ext makes it, formai.studio lists it. Nothing here is app-specific except the `document` and `app` methods, which each app documents in its own `docs/EXTENSIONS.md`.
+One contract for every Form app that loads extensions. FormPortal installs a package, the app loads it, form.ext makes it, formai.tools lists it. Nothing here is app-specific except the `document` and `app` methods, which each app documents in its own `docs/EXTENSIONS.md`.
 
 This contract extends the existing formai package and index formats (`format: formai-package`, `format_version: 1`; `format: formai-extensions`, `format_version: 1`). Every addition is optional and additive, so packages and indexes written before it stay valid.
 
 ## 1. Products
 
-The product ids are the ids in formai.studio's `catalog/products.json`:
+The product ids are the ids in formai.tools's `catalog/products.json`:
 
 | Product id | App | Repository |
 |---|---|---|
@@ -59,7 +59,7 @@ The required fields are those of `schema/package.schema.json` (format, format_ve
     "panels": [{ "id": "main", "title": "Beat Markers", "location": "dock" }],
     "commands": [{ "id": "mark-beats", "title": "Mark Beats in Selected Clip" }]
   },
-  "homepage": "https://formai.studio/extensions/#beat-markers"
+  "homepage": "https://formai.tools/extensions/#beat-markers"
 }
 ```
 
