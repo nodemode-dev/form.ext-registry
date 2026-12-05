@@ -5,7 +5,7 @@ public halves are committed where readers need them.
 
 | Key | Signs | Secret | Public key goes into |
 |---|---|---|---|
-| Registry | `extensions.json` and `blocklist.json` (the `.sig` files) | `REGISTRY_SIGNING_KEY` | FormPortal, form.ext and formai.studio key files (below) |
+| Registry | `extensions.json` and `blocklist.json` (the `.sig` files) | `REGISTRY_SIGNING_KEY` | FormPortal, form.ext and formai.tools key files (below) |
 | Publisher `nodemode` | every `.formpkg` (the entry's `signature`) | `PUBLISHER_SIGNING_KEY` | `registry/publishers.json`, which the index copies |
 
 Both secrets are base64 of the raw 32-byte Ed25519 seed. Signatures are base64 of the 64-byte Ed25519 signature
@@ -50,7 +50,7 @@ gh secret set PUBLISHER_SIGNING_KEY -R nodemode-dev/form.ext-registry
   `build_index.py` refuses to build when the secret and this key disagree.
 - **FormPortal:** add the registry public key on its own line in `core/registry_keys.txt` (compiled in).
 - **form.ext:** add it on its own line in `backend/app/registry_keys.txt`.
-- **formai.studio:** add it on its own line in `catalog/registry_keys.txt`, which the site's registry sync reads.
+- **formai.tools:** add it on its own line in `catalog/registry_keys.txt`, which the site's registry sync reads.
 
 All three key files take one base64 key per line and ignore lines starting with `#`. For testing, every reader also
 accepts extra keys from `FORMEXT_REGISTRY_PUBKEY` (comma-separated), so throwaway keys never need committing.

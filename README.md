@@ -11,7 +11,7 @@
 The single source of officially registered extensions for the Form apps (FormVis, FormCut, FormWav, FormPDF,
 FormDeck, FormLit, Form.md, FormEncoder, FormVFX, formMCP, FormTray, formskills). Every extension lives here as a
 whole source project under `extensions/<id>/`. A push to `main` builds each one into a deterministic `.formpkg`,
-signs it, and publishes a signed index that FormPortal, form.ext and formai.studio read.
+signs it, and publishes a signed index that FormPortal, form.ext and formai.tools read.
 
 The repository is public and the signed index is published (see "Where the index lives" below). The signing keys are
 repository secrets ([KEYS.md](KEYS.md)); when they are not set, the `publish` workflow says so and publishes nothing,

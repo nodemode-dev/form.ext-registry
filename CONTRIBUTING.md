@@ -1,7 +1,7 @@
 # Contributing to form.ext-registry
 
 Thank you for helping. This repository is the single source of officially registered Form extensions: every
-extension FormPortal, form.ext and formai.studio offer as verified was reviewed here, built from the source in its
+extension FormPortal, form.ext and formai.tools offer as verified was reviewed here, built from the source in its
 folder and signed by the registry. It is not an app's codebase, so contributing here works differently from the
 Form apps: almost every contribution is an extension, and the registry's own code changes rarely and carefully.
 
@@ -80,7 +80,7 @@ The repository holds:
   version. A change to a check comes with a reason, and `check.py --all` still passes on every existing extension or
   the pull request says which ones change and why.
 - A change to the index, the packages or signing keeps the bytes of every published version unchanged, and keeps
-  the index readable by FormPortal, form.ext and formai.studio as they are released.
+  the index readable by FormPortal, form.ext and formai.tools as they are released.
 - Never commit a private key, a seed or anything signed with one. Keys reach the tools only through the repository's
   secrets ([KEYS.md](KEYS.md)).
 - Edits are surgical and made by hand, no em dash in Markdown, no emoji, no commented-out code; `node_modules/` and
