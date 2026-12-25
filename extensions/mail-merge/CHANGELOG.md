@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Every CSV column gets its own name, also when a header repeats or matches a made name such as `Name (2)`.
+
 ## 0.1.0
 
 First release, for formpdf 0.59.0 and the Form Extension Contract, API 1.
