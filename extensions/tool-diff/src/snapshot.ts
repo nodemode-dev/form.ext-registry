@@ -46,7 +46,7 @@ function toolOf(raw: unknown): Tool | null {
   const t = obj(raw);
   if (!t || typeof t.name !== "string" || !t.name) return null;
   const ann = obj(t.annotations);
-  const schema = obj(t.inputSchema) ?? obj(t.input_schema);
+  const schema = obj(t.inputSchema) ?? obj(t.input_schema) ?? obj(t.schema);
   const readOnly = typeof ann?.readOnlyHint === "boolean" ? ann.readOnlyHint : typeof t.read_only === "boolean" ? t.read_only : typeof t.readOnly === "boolean" ? t.readOnly : null;
   return { name: t.name, description: typeof t.description === "string" ? t.description.slice(0, 240) : "", readOnly, schema: schema ? (schema as Schema) : null };
 }
