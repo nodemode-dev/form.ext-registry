@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 (2026-12-25)
+
+- Publishing lists a version that is already released with the released file's own hash, size and signature, and
+  stops when the folder's files differ from it or the released file no longer has the listed hash. It checks each
+  release before the index goes up, and puts back a release file that is missing when the bytes are right.
+- Publishing runs only from `main`, and leaves the live index in place when nothing but `registry_commit` would change.
+  A changed index is uploaded under a temporary name and swapped in by renaming, so clients have a much shorter time in
+  which they can meet a missing index or a signature that does not match.
+- The contract kit is form.ext's current one: the products `formtxt`, `formcel` and `formcite`, the permission
+  `fcite.addon` and the field `services` are accepted. An extension for one of the three passes with a warning, since
+  no released version of its app loads extensions yet.
+- The checks read every file before any submitted build runs, give builds a short list of environment variables, see
+  renamed and non-ASCII paths, refuse symbolic links, and read `dist/` and `node_modules/` folders inside `package/`.
+  A published package is compared file by file when this computer compresses it to other bytes.
+- `CONTRIBUTING.md` links the organization's page on how GitHub credits your work.
+- The code bans catch more spellings of the banned calls. A screenshot must sit inside the extension's folder, and
+  the CHANGELOG needs a heading for the manifest's version.
+- trigger-tester 0.1.1, tool-diff 0.1.3, mail-merge 0.1.1 and podcast-chapters 0.1.2, with the fixes listed in their
+  own changelogs.
+
 ## 0.2.0 (2026-11-23)
 
 - A test suite. `tests/` holds pytest tests of `tools/` and of the kit's Python (`formpkg.py`, `formext_host.py`), and
