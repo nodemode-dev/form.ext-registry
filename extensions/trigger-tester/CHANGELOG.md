@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Saving a description keeps the other front matter keys when the old description ends in a backslash, and works on a file that starts with a byte order mark.
+- A description such as `true`, `null` or `123` is saved as text.
+
 ## 0.1.0
 
 First release, for formskills 0.9.0 (Form Extension Contract API 1).
