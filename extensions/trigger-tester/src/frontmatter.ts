@@ -6,7 +6,7 @@ interface Span {
 
 function lines(text: string): { list: string[]; close: number } | null {
   const list = text.split('\n');
-  if (list[0].replace(/\r$/, '') !== '---') return null;
+  if (list[0].replace(/^\uFEFF/, '').replace(/\r$/, '') !== '---') return null;
   const close = list.findIndex((l, i) => i > 0 && l.replace(/\r$/, '') === '---');
   return close > 0 ? { list, close } : null;
 }
@@ -32,8 +32,9 @@ function span(list: string[], close: number): Span | null {
     return { start: at, end, value };
   }
   const quote = first[0] === '"' || first[0] === "'" ? first[0] : '';
-  if (quote && !(first.length > 1 && first.endsWith(quote) && !first.endsWith(`\\${quote}`))) {
-    while (end < close && !list[end].replace(/\r$/, '').trimEnd().endsWith(quote)) end++;
+  const closes = (s: string) => s.endsWith(quote) && (quote === "'" || /\\*"$/.exec(s)![0].length % 2 === 1);
+  if (quote && !(first.length > 1 && closes(first))) {
+    while (end < close && !closes(list[end].replace(/\r$/, '').trimEnd())) end++;
     end = Math.min(end + 1, close);
   } else {
     while (end < close && /^\s+\S/.test(list[end]) && !/^\s+[a-z_]+\s*:/.test(list[end])) end++;
@@ -50,7 +51,8 @@ export function readDescription(text: string): string | null {
 
 export function scalar(value: string): string {
   const v = value.replace(/\s+/g, ' ').trim();
-  const plain = v && !/^[-?:,[\]{}#&*!|>'"%@`\s]/.test(v) && !/: |\s#|:$/.test(v);
+  const plain = v && !/^[-?:,[\]{}#&*!|>'"%@`\s]/.test(v) && !/: |\s#|:$/.test(v)
+    && !/^(true|false|yes|no|on|off|null|~|[+-]?(\d[\d_]*(\.\d*)?|\.\d+)(e[+-]?\d+)?|0x[\da-f]+|0o[0-7]+|[+-]?\.(inf|nan))$/i.test(v);
   return plain ? v : `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
