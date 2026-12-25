@@ -249,17 +249,21 @@ def check_contract(folder: Path, result: Result) -> dict:
     return manifest
 
 
-def same_as_published(package: Path, entry: dict) -> bool:
+def same_as_published(package: Path, entry: dict) -> bool | None:
     url = str(entry.get("url", ""))
     if not url.startswith("https://"):
         return False
     try:
         body = registry.download(url)
-        if body is None or hashlib.sha256(body).hexdigest() != entry.get("sha256"):
+        if body is None:
+            return None
+        if hashlib.sha256(body).hexdigest() != entry.get("sha256"):
             return False
         return registry.package_members(body) == registry.folder_members(package)
-    except (OSError, ValueError, zipfile.BadZipFile):
+    except (ValueError, zipfile.BadZipFile):
         return False
+    except OSError:
+        return None
 
 
 def check_version(folder: Path, manifest: dict, published: dict | None, base: str | None, changed: bool, digest: str | None, result: Result) -> None:
@@ -279,7 +283,10 @@ def check_version(folder: Path, manifest: dict, published: dict | None, base: st
         if registry.version_key(version) < registry.version_key(pv):
             errs.append(f"{version} is below the published {pv}")
         elif version == pv:
-            if digest and newest.get("sha256") != digest and not same_as_published(folder / "package", newest):
+            same = not digest or newest.get("sha256") == digest or same_as_published(folder / "package", newest)
+            if same is None:
+                errs.append(f"{version} is published and this computer compresses its files to other bytes, so the files inside must be compared, but the released package could not be downloaded from {newest.get('url')}: run the check again")
+            elif not same:
                 errs.append(f"{version} is published with SHA-256 {newest.get('sha256')}, but this folder builds {digest}: a published version's bytes never change, so raise the version")
             elif changed:
                 errs.append(f"the extension changed, so its version must rise above the published {pv}")

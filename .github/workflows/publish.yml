@@ -69,8 +69,18 @@ jobs:
             version="${name##*-}"
             id="${name%-*}"
             tag="ext-${id}-v${version}"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              echo "$tag is already released; its bytes stay as they are"
+            draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+            if [ "$draft" = true ]; then
+              gh release delete "$tag" --yes
+            elif [ "$draft" = false ]; then
+              uploaded="$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$name.formpkg\" and .state == \"uploaded\") | .name")"
+              if [ -z "$uploaded" ]; then
+                gh release upload "$tag" "$pkg" --clobber
+              elif ! gh release download "$tag" -p "$name.formpkg" -O - | cmp -s - "$pkg"; then
+                echo "::error title=$tag::The released $name.formpkg is not the file the new index lists, so the index is not uploaded. Run this workflow again."
+                exit 1
+              fi
+              echo "$tag is released, with the bytes the index lists"
               continue
             fi
             gh release create "$tag" "$pkg" \
@@ -100,7 +110,45 @@ jobs:
               --notes "The signed index of verified Form extensions and the signed block list. Rewritten on every push to main." \
               --latest=false
           fi
-          gh release upload index \
-            dist/extensions.json dist/extensions.json.sig \
-            dist/blocklist.json dist/blocklist.json.sig \
-            --clobber
+          changed=()
+          for doc in extensions.json blocklist.json; do
+            cmp -s "dist/$doc" "live/$doc" && cmp -s "dist/$doc.sig" "live/$doc.sig" && continue
+            changed+=("$doc")
+          done
+          mkdir -p next
+          uploads=()
+          for doc in "${changed[@]}"; do
+            cp "dist/$doc" "next/$doc.next"
+            cp "dist/$doc.sig" "next/$doc.sig.next"
+            uploads+=("next/$doc.next" "next/$doc.sig.next")
+          done
+          gh release upload index "${uploads[@]}" --clobber
+          assets="repos/$GITHUB_REPOSITORY/releases/assets"
+          listing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/index" --jq '.assets[] | "\(.name) \(.id)"')"
+          id_of() { awk -v name="$1" '$1 == name { print $2 }' <<<"$listing"; }
+          rename() {
+            for attempt in 1 2 3 4 5; do
+              gh api -X PATCH "$assets/$1" -f name="$2" >/dev/null && return 0
+              sleep "$attempt"
+            done
+            echo "::error title=Index upload::$2 could not be put in place. Run this workflow again."
+            return 1
+          }
+          for doc in "${changed[@]}"; do
+            for file in "$doc" "$doc.sig"; do
+              [ -n "$(id_of "$file.next")" ] || { echo "::error title=Index upload::$file.next is not in the release"; exit 1; }
+              [ -z "$(id_of "$file.old")" ] || gh api -X DELETE "$assets/$(id_of "$file.old")"
+            done
+          done
+          for doc in "${changed[@]}"; do
+            for file in "$doc" "$doc.sig"; do
+              [ -z "$(id_of "$file")" ] || rename "$(id_of "$file")" "$file.old"
+            done
+            rename "$(id_of "$doc.sig.next")" "$doc.sig"
+            rename "$(id_of "$doc.next")" "$doc"
+          done
+          for doc in "${changed[@]}"; do
+            for file in "$doc" "$doc.sig"; do
+              [ -z "$(id_of "$file")" ] || gh api -X DELETE "$assets/$(id_of "$file")"
+            done
+          done

@@ -57,10 +57,22 @@ def write_signed(path: Path, body: bytes, key) -> None:
     sig.write_text(value, encoding="ascii")
 
 
-def keep_released(target: Path, package: Path, url: str, digest: str, size: int) -> tuple[str, int]:
+def listed_hashes(live: Path | None) -> dict[tuple[str, str], str]:
+    if live is None:
+        return {}
+    try:
+        doc = json.loads((live / "extensions.json").read_bytes())
+        return {(e["id"], e["version"]): e["sha256"] for e in doc["packages"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def keep_released(target: Path, package: Path, url: str, digest: str, size: int, listed: str | None = None) -> tuple[str, int]:
     try:
         body = registry.download(url)
         if body is None:
+            if listed and listed != digest:
+                raise SystemExit(f"{target.name} is published with SHA-256 {listed}, but its file is gone from {url}: put that file back, or raise the version")
             return digest, size
         same = registry.package_members(body) == registry.folder_members(package)
     except (OSError, zipfile.BadZipFile) as e:
@@ -110,6 +122,7 @@ def main() -> int:
     packages_dir.mkdir(parents=True)
 
     commit = registry_commit()
+    listed = listed_hashes(args.live)
     entries: list[dict] = []
     for folder in registry.extension_dirs():
         package = folder / "package"
@@ -127,7 +140,7 @@ def main() -> int:
         target, digest, size, manifest = formpkg.build(package, packages_dir)
         url = registry.package_url(manifest["id"], manifest["version"])
         if args.keep_released:
-            digest, size = keep_released(target, package, url, digest, size)
+            digest, size = keep_released(target, package, url, digest, size, listed.get((manifest["id"], manifest["version"])))
         entry = formpkg.entry(manifest, url, digest, size)
         if publisher_key is not None:
             body = target.read_bytes()
