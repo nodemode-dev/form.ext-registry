@@ -9,9 +9,11 @@
 # Form Extension Registry
 
 The single source of officially registered extensions for the Form apps (FormVis, FormCut, FormWav, FormPDF,
-FormDeck, FormLit, Form.md, FormEncoder, FormVFX, formMCP, FormTray, formskills). Every extension lives here as a
-whole source project under `extensions/<id>/`. A push to `main` builds each one into a deterministic `.formpkg`,
-signs it, and publishes a signed index that FormPortal, form.ext and formai.tools read.
+FormDeck, FormLit, Form.md, FormEncoder, FormVFX, formMCP, FormTray, formskills, FormPortal). The contract also names
+FormTxt, FormCel and FormCite; their released apps do not load extensions yet, so the checks accept an extension for
+one of them with a warning. Every extension lives here as a whole source project under `extensions/<id>/`. A push to
+`main` builds each one into a `.formpkg`, signs it, and publishes a signed index that FormPortal, form.ext and
+formai.tools read.
 
 The repository is public and the signed index is published (see "Where the index lives" below). The signing keys are
 repository secrets ([KEYS.md](KEYS.md)); when they are not set, the `publish` workflow says so and publishes nothing,
@@ -31,9 +33,9 @@ and the apps say so plainly when the index or a download is refused.
 ## What "verified" means
 
 An entry in the index has `"verified": true` when, and only when, it was built by this repository's `publish`
-workflow from source that passed every check and was approved by an owner. It says the package is exactly what the
-reviewed source builds (`sha256`, reproducible from `registry_commit`), that it is signed by the `nodemode` publisher
-key, and that it keeps the registry's [policy](POLICY.md). It is not a promise that an extension has no bugs.
+workflow from source that passed every check and was approved by an owner. It says the package holds exactly the
+files of the reviewed `package/` folder, that `sha256` is the hash of the released file, that it is signed by the
+`nodemode` publisher key, and that it keeps the registry's [policy](POLICY.md). It is not a promise that an extension has no bugs.
 
 ## Where the index lives
 

@@ -45,7 +45,11 @@ RPC_METHODS = {
     "files.open": "files-read",
     "files.save": "files-write",
     "net.fetch": "network",
+    "fcite.call": "fcite.addon",
 }
+SDK_FCITE = r"(?<![\w$])(?:%s)\s*\??\.\s*fcite\s*\??\.\s*call\s*(?:<[^>()]*>)?\s*\("
+EARLIER_SDK_SOURCES = {"1ad0ea33c5fe596075e28f6e0b5eecba955fd7c3422e3cdcc414e4074d44e386"}
+PRODUCTS_WITHOUT_HOST = {"formtxt": "FormTxt", "formcel": "FormCel", "formcite": "FormCite"}
 RPC_LITERAL = re.compile(r"""['"`](%s)['"`]""" % "|".join(re.escape(m) for m in RPC_METHODS))
 
 BANS = [
@@ -127,7 +131,10 @@ def read_text(path: Path) -> str | None:
 
 
 def is_kit_sdk(path: Path) -> bool:
-    return path.name == "formext.ts" and registry.KIT_SDK.is_file() and path.read_bytes() == registry.KIT_SDK.read_bytes()
+    if path.name != "formext.ts":
+        return False
+    body = path.read_bytes()
+    return hashlib.sha256(body).hexdigest() in EARLIER_SDK_SOURCES or (registry.KIT_SDK.is_file() and body == registry.KIT_SDK.read_bytes())
 
 
 def sdk_build_hashes() -> set[str]:
@@ -235,6 +242,9 @@ def check_contract(folder: Path, result: Result) -> dict:
             errs.append('api must be "1"')
         if manifest.get("native") is not False:
             errs.append("native must be false")
+        app = PRODUCTS_WITHOUT_HOST.get(str(manifest.get("product")))
+        if app:
+            result.notes.append(f"warning: no released version of {app} loads extensions yet, so nobody can run {folder.name} until one does")
     result.check("1 contract (formpkg validate, id, product, api, native)", errs)
     return manifest
 
@@ -412,6 +422,8 @@ def used_permissions(folder: Path) -> tuple[set[str], list[str]]:
         receiver = "|".join(re.escape(n) for n in sorted(names))
         for m in re.finditer(r"(?<![\w$])(?:%s)\s*\??\.\s*(%s)\s*(?:<[^>()]*>)?\s*\(" % (receiver, "|".join(SDK_METHODS)), text):
             used.add(SDK_METHODS[m.group(1)])
+        if re.search(SDK_FCITE % receiver, text):
+            used.add("fcite.addon")
         for m in RPC_LITERAL.finditer(text):
             used.add(RPC_METHODS[m.group(1)])
     return used, where
@@ -421,7 +433,7 @@ def check_permissions(folder: Path, manifest: dict, result: Result) -> None:
     declared = set(manifest.get("permissions") or [])
     used, notes = used_permissions(folder)
     result.notes.extend(f"{folder.name}: {n}" for n in notes)
-    errs = [f"uses {p} ({', '.join(k for k, v in SDK_METHODS.items() if v == p)}) but does not declare it" for p in sorted(used - declared)]
+    errs = [f"uses {p} ({', '.join(k for k, v in SDK_METHODS.items() if v == p) or 'fcite.call'}) but does not declare it" for p in sorted(used - declared)]
     errs += [f"declares {p} but never uses it; ask only for what it needs" for p in sorted(declared - used)]
     result.check(f"5 permissions (declared {sorted(declared) or 'none'}, used {sorted(used) or 'none'})", errs)
 

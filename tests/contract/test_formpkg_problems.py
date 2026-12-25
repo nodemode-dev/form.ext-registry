@@ -22,6 +22,10 @@ def formpkg(load_module):
 def package(tmp_path, repo_root):
     folder = tmp_path / "pkg"
     shutil.copytree(repo_root / "contract" / "examples" / "hello", folder)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    manifest.pop("services")
+    manifest["permissions"] = ["document"]
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return folder
 
 
