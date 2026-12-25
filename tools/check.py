@@ -110,7 +110,8 @@ def walk(folder: Path):
         return
     for p in sorted(folder.rglob("*")):
         rel = p.relative_to(folder).parts
-        if any(part in SKIP_DIRS for part in rel) or p.is_symlink() or not p.is_file():
+        shipped = "package" in (folder.name, *rel[:1])
+        if (not shipped and any(part in SKIP_DIRS for part in rel)) or p.is_symlink() or not p.is_file():
             continue
         yield p
 
