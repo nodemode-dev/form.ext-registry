@@ -608,7 +608,6 @@ def test_metadata_accepts_a_screenshot_in_an_html_img_tag(check, tmp_path):
     assert run_metadata(check, folder, doc).errors == []
 
 
-@pytest.mark.xfail(strict=True, reason="defect: check_metadata accepts a screenshot path that leaves the extension folder (../shared.png), though POLICY rule 6 asks for a screenshot kept in the folder")
 def test_metadata_refuses_a_screenshot_kept_outside_the_folder(check, tmp_path):
     folder, doc = make_extension(tmp_path)
     add_metadata(folder)
@@ -626,7 +625,6 @@ def test_metadata_refuses_a_changelog_without_the_version(check, tmp_path):
     assert "CHANGELOG.md" in result.errors[0] and "1.1.0" in result.errors[0]
 
 
-@pytest.mark.xfail(strict=True, reason="defect: check_metadata looks for the version as a substring of CHANGELOG.md, so an entry for 11.0.0 counts as an entry for 1.0.0")
 def test_metadata_changelog_entry_for_a_longer_version_does_not_count(check, tmp_path):
     folder, doc = make_extension(tmp_path, version="1.0.0")
     add_metadata(folder, version="11.0.0")

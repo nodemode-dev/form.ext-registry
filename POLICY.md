@@ -26,6 +26,8 @@ Each changed `extensions/<id>/` must pass all seven. The report names the rule a
      in its package;
    - no obfuscated source: no lines over 1000 characters and no long encoded blobs or escape runs in `src/`;
    - no secrets: API keys, tokens and private keys are refused by pattern anywhere in the folder.
+
+   These bans are found by pattern. They help the owners' review and are not a proof that code keeps them.
 5. **Permissions.** The permissions in the manifest are exactly those the source uses, found from the SDK calls in
    `src/`: `document` for reading or changing the document and running app commands, `files-read` for opening files,
    `files-write` for saving them, `network` for `net.fetch`. Asking for more than it uses is refused as firmly as

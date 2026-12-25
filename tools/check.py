@@ -59,6 +59,10 @@ BANS = [
     (re.compile(r"\bsendBeacon\b"), "sendBeacon"),
     (re.compile(r"\b(?:window|globalThis|self|top|parent)\s*\.\s*fetch\b"), "fetch outside the SDK's net.fetch"),
     (re.compile(r"\bimportScripts\s*\("), "importScripts"),
+    (re.compile(r"(?:[=(,:\[{?&|]|\breturn\b)[ \t]*(?:eval|fetch|Function)\b(?=[ \t]*(?:[),;\]}]|$|\.\s*(?:call|apply|bind)\b|\|\||&&|\?\?))", re.M), "eval, fetch or Function passed around as a value"),
+    (re.compile(r"""\[\s*['"`](?:eval|fetch|Function|RTCPeerConnection)['"`]\s*\]"""), "eval, fetch, Function or RTCPeerConnection by its name in brackets"),
+    (re.compile(r"\bconstructor\s*\.\s*constructor\b"), "Function through constructor.constructor"),
+    (re.compile(r"\bRTCPeerConnection\b"), "RTCPeerConnection"),
     (re.compile(r"""<script\b[^>]*\bsrc\s*=\s*['"]?\s*(?:https?:)?//""", re.I), "a remote <script src>"),
     (re.compile(r"""\bimport\s*\(\s*['"`]\s*(?:https?:)?//""", re.I), "a remote import"),
     (re.compile(r"""\b(?:import|from)\s*['"`]\s*(?:https?:)?//""", re.I), "a remote import"),
@@ -441,7 +445,7 @@ def check_metadata(folder: Path, manifest: dict, result: Result) -> None:
             if not manifest.get("permissions") and not re.search(r"\b(none|no permissions?)\b", section.group(1), re.I):
                 errs.append("README.md's Permissions section must say that it asks for none")
         shots = re.findall(r"!\[[^\]]*\]\(([^)\s]+)", text) + re.findall(r"<img[^>]+src=\"([^\"]+)\"", text, flags=re.I)
-        local = [s for s in shots if not re.match(r"^[a-z]+:", s) and (folder / s).resolve().is_file() and Path(s).suffix.lower() in IMAGE_EXT]
+        local = [s for s in shots if not re.match(r"^[a-z]+:", s) and (folder / s).resolve().is_file() and (folder / s).resolve().is_relative_to(folder.resolve()) and Path(s).suffix.lower() in IMAGE_EXT]
         if not local:
             errs.append("README.md must show a screenshot kept in the folder (for example ![...](docs/screenshot.png))")
     if not any((folder / n).is_file() for n in ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md")):
@@ -449,7 +453,7 @@ def check_metadata(folder: Path, manifest: dict, result: Result) -> None:
     changelog = folder / "CHANGELOG.md"
     if not changelog.is_file():
         errs.append("CHANGELOG.md is missing")
-    elif str(manifest.get("version", "")) not in (read_text(changelog) or ""):
+    elif not re.search(r"^#{1,6}[^\n]*?(?<![\d.])%s(?![\d.])" % re.escape(str(manifest.get("version", ""))), read_text(changelog) or "", flags=re.M):
         errs.append(f"CHANGELOG.md has no entry for {manifest.get('version')}")
     result.check("6 metadata (README, permissions, LICENSE, CHANGELOG, screenshot)", errs)
 
