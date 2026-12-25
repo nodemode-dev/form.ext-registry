@@ -13,6 +13,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -229,6 +230,19 @@ def check_contract(folder: Path, result: Result) -> dict:
     return manifest
 
 
+def same_as_published(package: Path, entry: dict) -> bool:
+    url = str(entry.get("url", ""))
+    if not url.startswith("https://"):
+        return False
+    try:
+        body = registry.download(url)
+        if body is None or hashlib.sha256(body).hexdigest() != entry.get("sha256"):
+            return False
+        return registry.package_members(body) == registry.folder_members(package)
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return False
+
+
 def check_version(folder: Path, manifest: dict, published: dict | None, base: str | None, changed: bool, digest: str | None, result: Result) -> None:
     errs: list[str] = []
     ext_id, version = manifest.get("id", folder.name), str(manifest.get("version", ""))
@@ -246,7 +260,7 @@ def check_version(folder: Path, manifest: dict, published: dict | None, base: st
         if registry.version_key(version) < registry.version_key(pv):
             errs.append(f"{version} is below the published {pv}")
         elif version == pv:
-            if digest and newest.get("sha256") != digest:
+            if digest and newest.get("sha256") != digest and not same_as_published(folder / "package", newest):
                 errs.append(f"{version} is published with SHA-256 {newest.get('sha256')}, but this folder builds {digest}: a published version's bytes never change, so raise the version")
             elif changed:
                 errs.append(f"the extension changed, so its version must rise above the published {pv}")

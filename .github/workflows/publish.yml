@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Signing keys present
@@ -44,12 +45,19 @@ jobs:
       - name: Install the tools' requirements
         if: steps.keys.outputs.ready == 'true'
         run: pip install -r tools/requirements.txt
+      - name: Fetch the live index
+        if: steps.keys.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p live
+          gh release download index -D live -p 'extensions.json*' -p 'blocklist.json*' || echo "no live index to compare with"
       - name: Build, sign and index every package
         if: steps.keys.outputs.ready == 'true'
         env:
           REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
           PUBLISHER_SIGNING_KEY: ${{ secrets.PUBLISHER_SIGNING_KEY }}
-        run: python tools/build_index.py --require-keys
+        run: python tools/build_index.py --require-keys --keep-released --live live
       - name: Release every version not released yet
         if: steps.keys.outputs.ready == 'true'
         env:
@@ -77,6 +85,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          same=true
+          for file in extensions.json extensions.json.sig blocklist.json blocklist.json.sig; do
+            cmp -s "dist/$file" "live/$file" || same=false
+          done
+          if [ "$same" = true ]; then
+            echo "the live index and block list are already current"
+            exit 0
+          fi
           if ! gh release view index >/dev/null 2>&1; then
             gh release create index \
               --target "$GITHUB_SHA" \

@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import json
 import os
 import sys
+import urllib.error
+import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +34,25 @@ def package_url(ext_id: str, version: str) -> str:
 
 def source_url(ext_id: str) -> str:
     return f"https://github.com/{REPO}/tree/main/extensions/{ext_id}"
+
+
+def download(url: str) -> bytes | None:
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def package_members(body: bytes) -> list[tuple[str, bytes]]:
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        return sorted((i.filename, z.read(i)) for i in z.infolist())
+
+
+def folder_members(package: Path) -> list[tuple[str, bytes]]:
+    return sorted((p.relative_to(package).as_posix(), p.read_bytes()) for p in formpkg.files_of(package)[0])
 
 
 def version_key(version: str) -> tuple[int, ...]:
