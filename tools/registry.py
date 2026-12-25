@@ -138,4 +138,7 @@ def verify_b64(public_key: str, body: bytes, signature: str) -> bool:
 def extension_dirs() -> list[Path]:
     if not EXTENSIONS.is_dir():
         return []
+    links = [p.name for p in (EXTENSIONS, *EXTENSIONS.iterdir()) if p.is_symlink() or (p / "package").is_symlink()]
+    if links:
+        raise SystemExit(f"symbolic links are not allowed as extension folders or package/: {', '.join(sorted(links))}")
     return sorted(p for p in EXTENSIONS.iterdir() if p.is_dir() and not p.name.startswith("."))

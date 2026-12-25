@@ -26,6 +26,7 @@ SHIPPED_CODE_EXT = {".js", ".mjs", ".html", ".htm", ".css"}
 TEXT_EXT = CODE_EXT | {".json", ".md", ".txt", ".svg", ".yml", ".yaml", ".toml", ".py", ".sh", ".env", ".ini", ".cfg", ""}
 SKIP_DIRS = {"node_modules", "dist", ".git"}
 IMAGE_EXT = {".png", ".webp", ".jpg", ".jpeg", ".gif"}
+BUILD_ENV = {"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"}
 
 SDK_METHODS = {
     "readDocument": "document",
@@ -212,6 +213,9 @@ def base_build(base: str | None, ext_id: str) -> tuple[str | None, str | None]:
 
 def check_contract(folder: Path, result: Result) -> dict:
     package = folder / "package"
+    if folder.is_symlink() or package.is_symlink():
+        result.check("1 contract", ["the extension folder and package/ must be real folders, not symbolic links"])
+        return {}
     if not (package / "manifest.json").is_file():
         result.check("1 contract", ["package/manifest.json is missing"])
         return {}
@@ -278,39 +282,55 @@ def check_version(folder: Path, manifest: dict, published: dict | None, base: st
     result.check("2 version and immutability", errs)
 
 
-def npm_reproduces(folder: Path, result: Result) -> list[str]:
-    if not (folder / "package.json").is_file():
+def build_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k.upper() in BUILD_ENV or k.lower().startswith("npm_config_")}
+    return {**env, "npm_config_fund": "false", "npm_config_audit": "false", "npm_config_update_notifier": "false"}
+
+
+def npm_reproduces(folder: Path, result: Result, work: Path, committed: dict[str, bytes]) -> list[str]:
+    if not (work / "package.json").is_file():
         return []
-    if not (folder / "package-lock.json").is_file():
+    if not (work / "package-lock.json").is_file():
         return ["package.json has no package-lock.json beside it, so npm ci cannot reproduce the build"]
     npm = shutil.which("npm")
     if not npm:
         return ["npm is not installed, so the build from src/ cannot be reproduced"]
     errs: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="formext-npm-") as tmp:
-        work = Path(tmp) / folder.name
-        shutil.copytree(folder, work, ignore=shutil.ignore_patterns(*SKIP_DIRS))
-        env = {**os.environ, "npm_config_fund": "false", "npm_config_audit": "false", "npm_config_update_notifier": "false"}
-        for cmd in (["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
-            out = subprocess.run(cmd, cwd=work, capture_output=True, text=True, env=env)
-            if out.returncode != 0:
-                tail = (out.stderr or out.stdout).strip().splitlines()[-6:]
-                return [f"`{' '.join(cmd[:3])}` failed: " + " | ".join(tail)]
-        before = {p.relative_to(folder / "package").as_posix(): p for p in walk(folder / "package")}
-        after = {p.relative_to(work / "package").as_posix(): p for p in walk(work / "package")}
-        for rel in sorted(set(before) | set(after)):
-            if rel not in after:
-                errs.append(f"package/{rel} is committed but the build does not make it")
-            elif rel not in before:
-                errs.append(f"the build makes package/{rel}, which is not committed")
-            elif before[rel].read_bytes() != after[rel].read_bytes():
-                errs.append(f"package/{rel} differs from what `npm ci && npm run build` makes")
+    env = build_env()
+    for cmd in (["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
+        out = subprocess.run(cmd, cwd=work, capture_output=True, text=True, env=env)
+        if out.returncode != 0:
+            tail = (out.stderr or out.stdout).strip().splitlines()[-6:]
+            return [f"`{' '.join(cmd[:3])}` failed: " + " | ".join(tail)]
+    after = package_bytes(work)
+    for rel in sorted(set(committed) | set(after)):
+        if rel not in after:
+            errs.append(f"package/{rel} is committed but the build does not make it")
+        elif rel not in committed:
+            errs.append(f"the build makes package/{rel}, which is not committed")
+        elif committed[rel] != after[rel]:
+            errs.append(f"package/{rel} differs from what `npm ci && npm run build` makes")
     if not errs:
         result.notes.append(f"{folder.name}: npm ci && npm run build reproduced package/ byte for byte")
     return errs
 
 
-def check_reproducible(folder: Path, skip_npm: bool, result: Result) -> str | None:
+def package_bytes(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder / "package").as_posix(): p.read_bytes() for p in walk(folder / "package")}
+
+
+def run_builds(builds: list[tuple[Path, Result, list[str]]]) -> None:
+    with tempfile.TemporaryDirectory(prefix="formext-npm-") as tmp:
+        staged = []
+        for folder, result, errs in builds:
+            work = Path(tmp) / str(len(staged)) / folder.name
+            shutil.copytree(folder, work, ignore=shutil.ignore_patterns(*SKIP_DIRS))
+            staged.append((folder, result, errs, work, package_bytes(folder)))
+        for folder, result, errs, work, committed in staged:
+            result.check("3 reproducible", errs + npm_reproduces(folder, result, work, committed))
+
+
+def check_reproducible(folder: Path, skip_npm: bool, result: Result, builds: list | None = None) -> str | None:
     package = folder / "package"
     first, errs = build_sha(package)
     second, errs2 = build_sha(package)
@@ -319,9 +339,11 @@ def check_reproducible(folder: Path, skip_npm: bool, result: Result) -> str | No
         errs.append(f"two builds of package/ gave {first} and {second}")
     if skip_npm:
         result.notes.append(f"{folder.name}: the npm rebuild was skipped (--skip-npm)")
+        result.check("3 reproducible", errs)
+    elif builds is None:
+        run_builds([(folder, result, errs)])
     else:
-        errs += npm_reproduces(folder, result)
-    result.check("3 reproducible", errs)
+        builds.append((folder, result, errs))
     return first if first == second else None
 
 
@@ -437,12 +459,12 @@ def check_blocklist(manifest: dict, blocked: list[dict], result: Result) -> None
     result.check("7 block list", [f"{manifest.get('id')} {manifest.get('version')} is blocked: {reason}"] if reason else [])
 
 
-def check_extension(folder: Path, args, published: dict | None, base: str | None, changed: bool, blocked: list[dict]) -> Result:
+def check_extension(folder: Path, args, published: dict | None, base: str | None, changed: bool, blocked: list[dict], builds: list | None = None) -> Result:
     result = Result(f"extensions/{folder.name}")
     manifest = check_contract(folder, result)
     if not manifest:
         return result
-    digest = check_reproducible(folder, args.skip_npm, result)
+    digest = check_reproducible(folder, args.skip_npm, result, builds)
     check_version(folder, manifest, published, base, changed, digest, result)
     check_bans(folder, result)
     check_permissions(folder, manifest, result)
@@ -477,11 +499,11 @@ def check_registry_files() -> Result:
 
 
 def changed_ids(base_ref: str) -> tuple[list[str], list[str], bool]:
-    out = git("diff", "--name-only", f"{base_ref}...HEAD")
+    out = git("diff", "--name-only", "-z", "--no-renames", f"{base_ref}...HEAD")
     if out.returncode != 0:
         raise SystemExit(f"git diff --name-only {base_ref}...HEAD failed: {out.stderr.strip()}")
-    names = [n for n in out.stdout.splitlines() if n]
-    ids = sorted({n.split("/")[1] for n in names if n.startswith("extensions/") and n.count("/") >= 2})
+    names = [n for n in out.stdout.split("\0") if n]
+    ids = sorted({n.split("/")[1] for n in names if n.startswith("extensions/") and (n.count("/") >= 2 or (registry.ROOT / n).is_symlink() or (registry.ROOT / n).is_dir())})
     tooling = any(n.startswith(("tools/", "contract/")) for n in names)
     return ids, names, tooling
 
@@ -507,6 +529,9 @@ def main() -> int:
         if base is None:
             raise SystemExit(f"--changed needs {args.base}; fetch it first (git fetch origin main)")
         ids, names, tooling = changed_ids(args.base)
+        stray = [n for n in names if (n == "extensions" or (n.startswith("extensions/") and n.count("/") == 1)) and (registry.ROOT / n).is_file() and not (registry.ROOT / n).is_symlink()]
+        if stray or registry.EXTENSIONS.is_symlink():
+            raise SystemExit(f"only real folders may sit under extensions/: {', '.join(stray) or 'extensions is a symbolic link'}")
         changed = set(ids)
         header.append(f"{len(names)} changed files against {args.base}; extensions changed: {', '.join(ids) or 'none'}")
         if tooling:
@@ -514,10 +539,10 @@ def main() -> int:
             folders = registry.extension_dirs()
         else:
             folders = [registry.EXTENSIONS / i for i in ids]
-        removed = [f for f in folders if not f.is_dir()]
+        removed = [f for f in folders if not f.is_dir() and not f.is_symlink()]
         for f in removed:
             header.append(f"extensions/{f.name} was removed; a removed extension stays downloadable by its tag, and is turned off only by the block list")
-        folders = [f for f in folders if f.is_dir()]
+        folders = [f for f in folders if f.is_dir() or f.is_symlink()]
     elif args.all or not args.folders:
         folders = registry.extension_dirs()
     else:
@@ -533,8 +558,10 @@ def main() -> int:
     if probe.notes:
         header.extend(probe.notes)
 
+    builds: list = []
     for folder in folders:
-        results.append(check_extension(folder, args, published, base, folder.name in changed, blocked))
+        results.append(check_extension(folder, args, published, base, folder.name in changed, blocked, builds))
+    run_builds(builds)
 
     print("Form Extension Registry checks")
     for line in header:
