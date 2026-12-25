@@ -85,12 +85,18 @@ export function parseCsv(input: string): Table {
   }
   const nonEmpty = records.filter((r) => r.some((c) => c.trim() !== ''));
   if (!nonEmpty.length) return { columns: [], rows: [], delimiter: d };
-  const seen = new Map<string, number>();
+  const headers = new Set(nonEmpty[0].map((h) => h.trim()));
+  const given = new Set<string>();
   const columns = nonEmpty[0].map((h, k) => {
     const base = h.trim() || `Column ${k + 1}`;
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    return n > 1 ? `${base} (${n})` : base;
+    let name = base;
+    if (given.has(base) || (!h.trim() && headers.has(base))) {
+      let n = 2;
+      while (given.has(`${base} (${n})`) || headers.has(`${base} (${n})`)) n++;
+      name = `${base} (${n})`;
+    }
+    given.add(name);
+    return name;
   });
   const rows = nonEmpty.slice(1).map((r) => columns.map((_, k) => r[k] ?? ''));
   return { columns, rows, delimiter: d };
