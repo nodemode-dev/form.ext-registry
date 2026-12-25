@@ -51,7 +51,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p live
-          gh release download index -D live -p 'extensions.json*' -p 'blocklist.json*' || echo "no live index to compare with"
+          if assets="$(gh release view index --json assets --jq '.assets[].name' 2>&1)"; then
+            if grep -qE '^(extensions|blocklist)\.json' <<<"$assets"; then
+              gh release download index -D live -p 'extensions.json*' -p 'blocklist.json*'
+            else
+              echo "no live index to compare with"
+            fi
+          elif [ "$assets" = "release not found" ]; then
+            echo "no live index to compare with"
+          else
+            echo "::error title=Live index::$assets"
+            exit 1
+          fi
       - name: Build, sign and index every package
         if: steps.keys.outputs.ready == 'true'
         env:

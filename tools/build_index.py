@@ -60,11 +60,13 @@ def write_signed(path: Path, body: bytes, key) -> None:
 def listed_hashes(live: Path | None) -> dict[tuple[str, str], str]:
     if live is None:
         return {}
-    try:
-        doc = json.loads((live / "extensions.json").read_bytes())
-        return {(e["id"], e["version"]): e["sha256"] for e in doc["packages"]}
-    except (OSError, ValueError, KeyError, TypeError):
-        return {}
+    for name in ("extensions.json", "extensions.json.old", "extensions.json.next"):
+        try:
+            doc = json.loads((live / name).read_bytes())
+            return {(e["id"], e["version"]): e["sha256"] for e in doc["packages"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return {}
 
 
 def keep_released(target: Path, package: Path, url: str, digest: str, size: int, listed: str | None = None) -> tuple[str, int]:
@@ -79,8 +81,11 @@ def keep_released(target: Path, package: Path, url: str, digest: str, size: int,
         raise SystemExit(f"cannot read the released {target.name} at {url}: {e}")
     if not same:
         raise SystemExit(f"{target.name} is already released with other files than {package.parent.name}/package holds: raise the version")
+    released = hashlib.sha256(body).hexdigest()
+    if listed and listed != released:
+        raise SystemExit(f"{target.name} is published with SHA-256 {listed}, but the file at {url} has {released}: put the published file back, or raise the version")
     target.write_bytes(body)
-    return hashlib.sha256(body).hexdigest(), len(body)
+    return released, len(body)
 
 
 def unchanged_index(live: Path, body: bytes, key) -> bytes | None:
