@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-12-25)
+
+- Chapter titles are read from ID3 v2.4 files whose chapter frames use unsynchronisation.
+
 ## 0.1.1 (2026-11-07)
 
 - The headless commands' notice no longer shows the extension's name twice (FormWav already puts it first).
