@@ -263,7 +263,9 @@ export function parseTag(file: Uint8Array): ParsedTag {
   const chapters: TagChapter[] = [];
   let toc: string[] | null = null;
   let tocTitle: string | undefined;
-  for (const f of frames) {
+  for (const stored of frames) {
+    const stuffed = version === 4 && stored.flags & 0x02 && (stored.id === "CHAP" || stored.id === "CTOC");
+    const f = stuffed ? { ...stored, body: unsync(stored.body.subarray(stored.flags & 0x01 ? 4 : 0)) } : stored;
     if (f.id === "CHAP") {
       const end = findTerm(f.body, 0, false);
       const id = String.fromCharCode(...f.body.subarray(0, end));
