@@ -201,12 +201,12 @@ def build_sha(package: Path) -> tuple[str | None, list[str]]:
 def base_build(base: str | None, ext_id: str) -> tuple[str | None, str | None]:
     if not base:
         return None, None
-    listed = git("ls-tree", "-r", "--name-only", base, f"extensions/{ext_id}/package")
+    listed = git("ls-tree", "-r", "--name-only", "-z", base, f"extensions/{ext_id}/package")
     if listed.returncode != 0 or not listed.stdout.strip():
         return None, None
     with tempfile.TemporaryDirectory(prefix="formext-base-") as tmp:
         root = Path(tmp) / "package"
-        for rel in listed.stdout.split("\n"):
+        for rel in listed.stdout.split("\0"):
             if not rel:
                 continue
             blob = subprocess.run(["git", "-C", str(registry.ROOT), "show", f"{base}:{rel}"], capture_output=True)
