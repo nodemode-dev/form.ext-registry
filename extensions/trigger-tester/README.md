@@ -39,7 +39,7 @@ Without `prompts` it uses the prompts saved in the panel.
 
 ## Install
 
-Through FormPortal: open FormPortal, find Trigger Tester under FormSkills extensions and install it. FormPortal lists it in `extensions/formskills/enabled.json`, and formskills shows it in its Extensions menu (the Extensions button in the header) within two seconds. From a file, side-load `trigger-tester-0.1.0.formpkg` in FormPortal. Needs formskills 0.9.0 or newer.
+Through FormPortal: open FormPortal, find Trigger Tester under FormSkills extensions and install it. FormPortal lists it in `extensions/formskills/enabled.json`, and formskills shows it in its Extensions menu (the Extensions button in the header) within two seconds. From a file, side-load `trigger-tester-0.1.1.formpkg` in FormPortal. Needs formskills 0.9.0 or newer.
 
 To run it from this folder while you work on it, use form.ext's Run in App, or write `extensions/formskills/dev.json` under FormPortal's root with this repository's `package/` folder as `path`.
 
@@ -58,7 +58,7 @@ No network: the model runs entirely inside the extension's sandbox. Released ski
 ```sh
 npm install
 npm run build      # type-check and bundle src/ into package/ui/trigger.js
-npm run package    # dist/trigger-tester-0.1.0.formpkg
+npm run package    # dist/trigger-tester-0.1.1.formpkg
 python3 tools/formpkg.py validate package
 ```
 

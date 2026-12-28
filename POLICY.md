@@ -9,12 +9,15 @@ rule it can; the owners review the rest.
 
 Each changed `extensions/<id>/` must pass all seven. The report names the rule and the file and line.
 
-1. **Contract.** The folder name is the manifest `id`. `product` is one of the Form host apps, `api` is `"1"`,
-   `native` is `false`, and the contract kit's `formpkg.py validate` accepts `package/` (file types, sizes, paths,
-   manifest fields).
+1. **Contract.** The folder name is the manifest `id`. `product` is one of the contract's products (`formvis`,
+   `formcut`, `formwav`, `formpdf`, `formdeck`, `formlit`, `formmd`, `formencoder`, `formvfx`, `formmcp`, `formtray`,
+   `formskills`, `formportal`, `formtxt`, `formcel`, `formcite`), `api` is `"1"`, `native` is `false`, and the contract
+   kit's `formpkg.py validate` accepts `package/` (file types, sizes, paths, manifest fields). No released FormTxt,
+   FormCel or FormCite loads extensions yet, so an extension for one of them passes with a warning.
 2. **Version and immutability.** A new extension may start at any `x.y.z`. A changed extension raises its version
-   above the newest published one. The bytes of a published version never change: the package built from the folder
-   is compared with the published index when it is reachable, and with the build of the base commit otherwise.
+   above the newest published one. The bytes of a published version never change. The folder is compared with the
+   published package when the index is reachable (by its hash, or else file by file, since two machines can compress
+   the same files differently), and with the build of the base commit.
 3. **Reproducible.** Building `package/` twice gives the same SHA-256. When the folder has a `package.json`,
    `npm ci && npm run build` in a clean copy makes the committed `package/` files byte for byte, so what ships is
    what the source says.
@@ -26,10 +29,13 @@ Each changed `extensions/<id>/` must pass all seven. The report names the rule a
      in its package;
    - no obfuscated source: no lines over 1000 characters and no long encoded blobs or escape runs in `src/`;
    - no secrets: API keys, tokens and private keys are refused by pattern anywhere in the folder.
+
+   These bans are found by pattern. They help the owners' review and are not a proof that code keeps them.
 5. **Permissions.** The permissions in the manifest are exactly those the source uses, found from the SDK calls in
    `src/`: `document` for reading or changing the document and running app commands, `files-read` for opening files,
-   `files-write` for saving them, `network` for `net.fetch`. Asking for more than it uses is refused as firmly as
-   using more than it asks.
+   `files-write` for saving them, `network` for `net.fetch`, `fcite.addon` for `formext.fcite.call`. With
+   `fcite.addon` the manifest also names the family services it calls in `services` (`formcite`). Asking for more than
+   it uses is refused as firmly as using more than it asks.
 6. **Metadata.** A `README.md` that says what the extension does, with a Permissions section naming each permission
    and why (or saying it needs none), and a screenshot kept in the folder; a `LICENSE`; a `CHANGELOG.md` with an
    entry for the version.

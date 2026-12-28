@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 (2026-12-25)
+
+- A saved report that is imported again keeps its argument schemas, so changes to a tool's arguments are reported.
+
 ## 0.1.2 (2026-11-07)
 
 - Package `tool-diff-0.1.2.formpkg`, 14926 bytes, SHA-256 `99c7f53ef84d2deec4f95c6bb6843d21c31008b304e45408eec87e8117b87935`. Same panel, commands and `ui/` files as 0.1.1; only the manifest's version changed.

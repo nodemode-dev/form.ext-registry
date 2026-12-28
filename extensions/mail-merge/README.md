@@ -18,7 +18,7 @@ Check boxes take yes, y, true, 1, x, on or checked (and no, false, 0, off or emp
 
 ## Install
 
-- **FormPortal:** open FormPortal, find Mail Merge under formpdf's extensions, and Install. Or choose Install from File and pick `mail-merge-0.1.0.formpkg`.
+- **FormPortal:** open FormPortal, find Mail Merge under formpdf's extensions, and Install. Or choose Install from File and pick `mail-merge-0.1.1.formpkg`.
 - In formpdf, open the Extensions tab (or Extensions > Mail Merge: Fill the Form from a CSV). The first time, formpdf asks you to allow what the extension needs.
 
 ## Permissions and why
@@ -40,7 +40,7 @@ npm run package
 python3 tools/formpkg.py validate package
 ```
 
-`npm run build` type-checks `src/` and bundles it into `package/ui/`. `npm run package` writes `dist/mail-merge-0.1.0.formpkg` and prints its SHA-256. To run it from this folder in formpdf, add it to `extensions/formpdf/dev.json` under FormPortal's folder (form.ext's Run in App does this), then Extensions > Reload Extensions.
+`npm run build` type-checks `src/` and bundles it into `package/ui/`. `npm run package` writes `dist/mail-merge-0.1.1.formpkg` and prints its SHA-256. To run it from this folder in formpdf, add it to `extensions/formpdf/dev.json` under FormPortal's folder (form.ext's Run in App does this), then Extensions > Reload Extensions.
 
 ## Licence
 

@@ -13,6 +13,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +26,7 @@ SHIPPED_CODE_EXT = {".js", ".mjs", ".html", ".htm", ".css"}
 TEXT_EXT = CODE_EXT | {".json", ".md", ".txt", ".svg", ".yml", ".yaml", ".toml", ".py", ".sh", ".env", ".ini", ".cfg", ""}
 SKIP_DIRS = {"node_modules", "dist", ".git"}
 IMAGE_EXT = {".png", ".webp", ".jpg", ".jpeg", ".gif"}
+BUILD_ENV = {"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"}
 
 SDK_METHODS = {
     "readDocument": "document",
@@ -43,7 +45,11 @@ RPC_METHODS = {
     "files.open": "files-read",
     "files.save": "files-write",
     "net.fetch": "network",
+    "fcite.call": "fcite.addon",
 }
+SDK_FCITE = r"(?<![\w$])(?:%s)\s*\??\.\s*fcite\s*\??\.\s*call\s*(?:<[^>()]*>)?\s*\("
+EARLIER_SDK_SOURCES = {"1ad0ea33c5fe596075e28f6e0b5eecba955fd7c3422e3cdcc414e4074d44e386"}
+PRODUCTS_WITHOUT_HOST = {"formtxt": "FormTxt", "formcel": "FormCel", "formcite": "FormCite"}
 RPC_LITERAL = re.compile(r"""['"`](%s)['"`]""" % "|".join(re.escape(m) for m in RPC_METHODS))
 
 BANS = [
@@ -57,6 +63,10 @@ BANS = [
     (re.compile(r"\bsendBeacon\b"), "sendBeacon"),
     (re.compile(r"\b(?:window|globalThis|self|top|parent)\s*\.\s*fetch\b"), "fetch outside the SDK's net.fetch"),
     (re.compile(r"\bimportScripts\s*\("), "importScripts"),
+    (re.compile(r"(?:[=(,:\[{?&|]|\breturn\b)[ \t]*(?:eval|fetch|Function)\b(?=[ \t]*(?:[),;\]}]|$|\.\s*(?:call|apply|bind)\b|\|\||&&|\?\?))", re.M), "eval, fetch or Function passed around as a value"),
+    (re.compile(r"""\[\s*['"`](?:eval|fetch|Function|RTCPeerConnection)['"`]\s*\]"""), "eval, fetch, Function or RTCPeerConnection by its name in brackets"),
+    (re.compile(r"\bconstructor\s*\.\s*constructor\b"), "Function through constructor.constructor"),
+    (re.compile(r"\bRTCPeerConnection\b"), "RTCPeerConnection"),
     (re.compile(r"""<script\b[^>]*\bsrc\s*=\s*['"]?\s*(?:https?:)?//""", re.I), "a remote <script src>"),
     (re.compile(r"""\bimport\s*\(\s*['"`]\s*(?:https?:)?//""", re.I), "a remote import"),
     (re.compile(r"""\b(?:import|from)\s*['"`]\s*(?:https?:)?//""", re.I), "a remote import"),
@@ -104,7 +114,8 @@ def walk(folder: Path):
         return
     for p in sorted(folder.rglob("*")):
         rel = p.relative_to(folder).parts
-        if any(part in SKIP_DIRS for part in rel) or p.is_symlink() or not p.is_file():
+        shipped = "package" in (folder.name, *rel[:1])
+        if (not shipped and any(part in SKIP_DIRS for part in rel)) or p.is_symlink() or not p.is_file():
             continue
         yield p
 
@@ -120,7 +131,10 @@ def read_text(path: Path) -> str | None:
 
 
 def is_kit_sdk(path: Path) -> bool:
-    return path.name == "formext.ts" and registry.KIT_SDK.is_file() and path.read_bytes() == registry.KIT_SDK.read_bytes()
+    if path.name != "formext.ts":
+        return False
+    body = path.read_bytes()
+    return hashlib.sha256(body).hexdigest() in EARLIER_SDK_SOURCES or (registry.KIT_SDK.is_file() and body == registry.KIT_SDK.read_bytes())
 
 
 def sdk_build_hashes() -> set[str]:
@@ -187,12 +201,12 @@ def build_sha(package: Path) -> tuple[str | None, list[str]]:
 def base_build(base: str | None, ext_id: str) -> tuple[str | None, str | None]:
     if not base:
         return None, None
-    listed = git("ls-tree", "-r", "--name-only", base, f"extensions/{ext_id}/package")
+    listed = git("ls-tree", "-r", "--name-only", "-z", base, f"extensions/{ext_id}/package")
     if listed.returncode != 0 or not listed.stdout.strip():
         return None, None
     with tempfile.TemporaryDirectory(prefix="formext-base-") as tmp:
         root = Path(tmp) / "package"
-        for rel in listed.stdout.split("\n"):
+        for rel in listed.stdout.split("\0"):
             if not rel:
                 continue
             blob = subprocess.run(["git", "-C", str(registry.ROOT), "show", f"{base}:{rel}"], capture_output=True)
@@ -211,6 +225,9 @@ def base_build(base: str | None, ext_id: str) -> tuple[str | None, str | None]:
 
 def check_contract(folder: Path, result: Result) -> dict:
     package = folder / "package"
+    if folder.is_symlink() or package.is_symlink():
+        result.check("1 contract", ["the extension folder and package/ must be real folders, not symbolic links"])
+        return {}
     if not (package / "manifest.json").is_file():
         result.check("1 contract", ["package/manifest.json is missing"])
         return {}
@@ -225,8 +242,28 @@ def check_contract(folder: Path, result: Result) -> dict:
             errs.append('api must be "1"')
         if manifest.get("native") is not False:
             errs.append("native must be false")
+        app = PRODUCTS_WITHOUT_HOST.get(str(manifest.get("product")))
+        if app:
+            result.notes.append(f"warning: no released version of {app} loads extensions yet, so nobody can run {folder.name} until one does")
     result.check("1 contract (formpkg validate, id, product, api, native)", errs)
     return manifest
+
+
+def same_as_published(package: Path, entry: dict) -> bool | None:
+    url = str(entry.get("url", ""))
+    if not url.startswith("https://"):
+        return False
+    try:
+        body = registry.download(url)
+        if body is None:
+            return None
+        if hashlib.sha256(body).hexdigest() != entry.get("sha256"):
+            return False
+        return registry.package_members(body) == registry.folder_members(package)
+    except (ValueError, zipfile.BadZipFile):
+        return False
+    except OSError:
+        return None
 
 
 def check_version(folder: Path, manifest: dict, published: dict | None, base: str | None, changed: bool, digest: str | None, result: Result) -> None:
@@ -246,7 +283,10 @@ def check_version(folder: Path, manifest: dict, published: dict | None, base: st
         if registry.version_key(version) < registry.version_key(pv):
             errs.append(f"{version} is below the published {pv}")
         elif version == pv:
-            if digest and newest.get("sha256") != digest:
+            same = not digest or newest.get("sha256") == digest or same_as_published(folder / "package", newest)
+            if same is None:
+                errs.append(f"{version} is published and this computer compresses its files to other bytes, so the files inside must be compared, but the released package could not be downloaded from {newest.get('url')}: run the check again")
+            elif not same:
                 errs.append(f"{version} is published with SHA-256 {newest.get('sha256')}, but this folder builds {digest}: a published version's bytes never change, so raise the version")
             elif changed:
                 errs.append(f"the extension changed, so its version must rise above the published {pv}")
@@ -264,39 +304,55 @@ def check_version(folder: Path, manifest: dict, published: dict | None, base: st
     result.check("2 version and immutability", errs)
 
 
-def npm_reproduces(folder: Path, result: Result) -> list[str]:
-    if not (folder / "package.json").is_file():
+def build_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k.upper() in BUILD_ENV or k.lower().startswith("npm_config_")}
+    return {**env, "npm_config_fund": "false", "npm_config_audit": "false", "npm_config_update_notifier": "false"}
+
+
+def npm_reproduces(folder: Path, result: Result, work: Path, committed: dict[str, bytes]) -> list[str]:
+    if not (work / "package.json").is_file():
         return []
-    if not (folder / "package-lock.json").is_file():
+    if not (work / "package-lock.json").is_file():
         return ["package.json has no package-lock.json beside it, so npm ci cannot reproduce the build"]
     npm = shutil.which("npm")
     if not npm:
         return ["npm is not installed, so the build from src/ cannot be reproduced"]
     errs: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="formext-npm-") as tmp:
-        work = Path(tmp) / folder.name
-        shutil.copytree(folder, work, ignore=shutil.ignore_patterns(*SKIP_DIRS))
-        env = {**os.environ, "npm_config_fund": "false", "npm_config_audit": "false", "npm_config_update_notifier": "false"}
-        for cmd in (["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
-            out = subprocess.run(cmd, cwd=work, capture_output=True, text=True, env=env)
-            if out.returncode != 0:
-                tail = (out.stderr or out.stdout).strip().splitlines()[-6:]
-                return [f"`{' '.join(cmd[:3])}` failed: " + " | ".join(tail)]
-        before = {p.relative_to(folder / "package").as_posix(): p for p in walk(folder / "package")}
-        after = {p.relative_to(work / "package").as_posix(): p for p in walk(work / "package")}
-        for rel in sorted(set(before) | set(after)):
-            if rel not in after:
-                errs.append(f"package/{rel} is committed but the build does not make it")
-            elif rel not in before:
-                errs.append(f"the build makes package/{rel}, which is not committed")
-            elif before[rel].read_bytes() != after[rel].read_bytes():
-                errs.append(f"package/{rel} differs from what `npm ci && npm run build` makes")
+    env = build_env()
+    for cmd in (["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
+        out = subprocess.run(cmd, cwd=work, capture_output=True, text=True, env=env)
+        if out.returncode != 0:
+            tail = (out.stderr or out.stdout).strip().splitlines()[-6:]
+            return [f"`{' '.join(cmd[:3])}` failed: " + " | ".join(tail)]
+    after = package_bytes(work)
+    for rel in sorted(set(committed) | set(after)):
+        if rel not in after:
+            errs.append(f"package/{rel} is committed but the build does not make it")
+        elif rel not in committed:
+            errs.append(f"the build makes package/{rel}, which is not committed")
+        elif committed[rel] != after[rel]:
+            errs.append(f"package/{rel} differs from what `npm ci && npm run build` makes")
     if not errs:
         result.notes.append(f"{folder.name}: npm ci && npm run build reproduced package/ byte for byte")
     return errs
 
 
-def check_reproducible(folder: Path, skip_npm: bool, result: Result) -> str | None:
+def package_bytes(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder / "package").as_posix(): p.read_bytes() for p in walk(folder / "package")}
+
+
+def run_builds(builds: list[tuple[Path, Result, list[str]]]) -> None:
+    with tempfile.TemporaryDirectory(prefix="formext-npm-") as tmp:
+        staged = []
+        for folder, result, errs in builds:
+            work = Path(tmp) / str(len(staged)) / folder.name
+            shutil.copytree(folder, work, ignore=shutil.ignore_patterns(*SKIP_DIRS))
+            staged.append((folder, result, errs, work, package_bytes(folder)))
+        for folder, result, errs, work, committed in staged:
+            result.check("3 reproducible", errs + npm_reproduces(folder, result, work, committed))
+
+
+def check_reproducible(folder: Path, skip_npm: bool, result: Result, builds: list | None = None) -> str | None:
     package = folder / "package"
     first, errs = build_sha(package)
     second, errs2 = build_sha(package)
@@ -305,9 +361,11 @@ def check_reproducible(folder: Path, skip_npm: bool, result: Result) -> str | No
         errs.append(f"two builds of package/ gave {first} and {second}")
     if skip_npm:
         result.notes.append(f"{folder.name}: the npm rebuild was skipped (--skip-npm)")
+        result.check("3 reproducible", errs)
+    elif builds is None:
+        run_builds([(folder, result, errs)])
     else:
-        errs += npm_reproduces(folder, result)
-    result.check("3 reproducible", errs)
+        builds.append((folder, result, errs))
     return first if first == second else None
 
 
@@ -371,6 +429,8 @@ def used_permissions(folder: Path) -> tuple[set[str], list[str]]:
         receiver = "|".join(re.escape(n) for n in sorted(names))
         for m in re.finditer(r"(?<![\w$])(?:%s)\s*\??\.\s*(%s)\s*(?:<[^>()]*>)?\s*\(" % (receiver, "|".join(SDK_METHODS)), text):
             used.add(SDK_METHODS[m.group(1)])
+        if re.search(SDK_FCITE % receiver, text):
+            used.add("fcite.addon")
         for m in RPC_LITERAL.finditer(text):
             used.add(RPC_METHODS[m.group(1)])
     return used, where
@@ -380,7 +440,7 @@ def check_permissions(folder: Path, manifest: dict, result: Result) -> None:
     declared = set(manifest.get("permissions") or [])
     used, notes = used_permissions(folder)
     result.notes.extend(f"{folder.name}: {n}" for n in notes)
-    errs = [f"uses {p} ({', '.join(k for k, v in SDK_METHODS.items() if v == p)}) but does not declare it" for p in sorted(used - declared)]
+    errs = [f"uses {p} ({', '.join(k for k, v in SDK_METHODS.items() if v == p) or 'fcite.call'}) but does not declare it" for p in sorted(used - declared)]
     errs += [f"declares {p} but never uses it; ask only for what it needs" for p in sorted(declared - used)]
     result.check(f"5 permissions (declared {sorted(declared) or 'none'}, used {sorted(used) or 'none'})", errs)
 
@@ -405,7 +465,7 @@ def check_metadata(folder: Path, manifest: dict, result: Result) -> None:
             if not manifest.get("permissions") and not re.search(r"\b(none|no permissions?)\b", section.group(1), re.I):
                 errs.append("README.md's Permissions section must say that it asks for none")
         shots = re.findall(r"!\[[^\]]*\]\(([^)\s]+)", text) + re.findall(r"<img[^>]+src=\"([^\"]+)\"", text, flags=re.I)
-        local = [s for s in shots if not re.match(r"^[a-z]+:", s) and (folder / s).resolve().is_file() and Path(s).suffix.lower() in IMAGE_EXT]
+        local = [s for s in shots if not re.match(r"^[a-z]+:", s) and (folder / s).resolve().is_file() and (folder / s).resolve().is_relative_to(folder.resolve()) and Path(s).suffix.lower() in IMAGE_EXT]
         if not local:
             errs.append("README.md must show a screenshot kept in the folder (for example ![...](docs/screenshot.png))")
     if not any((folder / n).is_file() for n in ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md")):
@@ -413,7 +473,7 @@ def check_metadata(folder: Path, manifest: dict, result: Result) -> None:
     changelog = folder / "CHANGELOG.md"
     if not changelog.is_file():
         errs.append("CHANGELOG.md is missing")
-    elif str(manifest.get("version", "")) not in (read_text(changelog) or ""):
+    elif not re.search(r"^#{1,6}[^\n]*?(?<![\d.])%s(?![\d.])" % re.escape(str(manifest.get("version", ""))), read_text(changelog) or "", flags=re.M):
         errs.append(f"CHANGELOG.md has no entry for {manifest.get('version')}")
     result.check("6 metadata (README, permissions, LICENSE, CHANGELOG, screenshot)", errs)
 
@@ -423,12 +483,12 @@ def check_blocklist(manifest: dict, blocked: list[dict], result: Result) -> None
     result.check("7 block list", [f"{manifest.get('id')} {manifest.get('version')} is blocked: {reason}"] if reason else [])
 
 
-def check_extension(folder: Path, args, published: dict | None, base: str | None, changed: bool, blocked: list[dict]) -> Result:
+def check_extension(folder: Path, args, published: dict | None, base: str | None, changed: bool, blocked: list[dict], builds: list | None = None) -> Result:
     result = Result(f"extensions/{folder.name}")
     manifest = check_contract(folder, result)
     if not manifest:
         return result
-    digest = check_reproducible(folder, args.skip_npm, result)
+    digest = check_reproducible(folder, args.skip_npm, result, builds)
     check_version(folder, manifest, published, base, changed, digest, result)
     check_bans(folder, result)
     check_permissions(folder, manifest, result)
@@ -463,11 +523,11 @@ def check_registry_files() -> Result:
 
 
 def changed_ids(base_ref: str) -> tuple[list[str], list[str], bool]:
-    out = git("diff", "--name-only", f"{base_ref}...HEAD")
+    out = git("diff", "--name-only", "-z", "--no-renames", f"{base_ref}...HEAD")
     if out.returncode != 0:
         raise SystemExit(f"git diff --name-only {base_ref}...HEAD failed: {out.stderr.strip()}")
-    names = [n for n in out.stdout.splitlines() if n]
-    ids = sorted({n.split("/")[1] for n in names if n.startswith("extensions/") and n.count("/") >= 2})
+    names = [n for n in out.stdout.split("\0") if n]
+    ids = sorted({n.split("/")[1] for n in names if n.startswith("extensions/") and (n.count("/") >= 2 or (registry.ROOT / n).is_symlink() or (registry.ROOT / n).is_dir())})
     tooling = any(n.startswith(("tools/", "contract/")) for n in names)
     return ids, names, tooling
 
@@ -493,6 +553,9 @@ def main() -> int:
         if base is None:
             raise SystemExit(f"--changed needs {args.base}; fetch it first (git fetch origin main)")
         ids, names, tooling = changed_ids(args.base)
+        stray = [n for n in names if (n == "extensions" or (n.startswith("extensions/") and n.count("/") == 1)) and (registry.ROOT / n).is_file() and not (registry.ROOT / n).is_symlink()]
+        if stray or registry.EXTENSIONS.is_symlink():
+            raise SystemExit(f"only real folders may sit under extensions/: {', '.join(stray) or 'extensions is a symbolic link'}")
         changed = set(ids)
         header.append(f"{len(names)} changed files against {args.base}; extensions changed: {', '.join(ids) or 'none'}")
         if tooling:
@@ -500,10 +563,10 @@ def main() -> int:
             folders = registry.extension_dirs()
         else:
             folders = [registry.EXTENSIONS / i for i in ids]
-        removed = [f for f in folders if not f.is_dir()]
+        removed = [f for f in folders if not f.is_dir() and not f.is_symlink()]
         for f in removed:
             header.append(f"extensions/{f.name} was removed; a removed extension stays downloadable by its tag, and is turned off only by the block list")
-        folders = [f for f in folders if f.is_dir()]
+        folders = [f for f in folders if f.is_dir() or f.is_symlink()]
     elif args.all or not args.folders:
         folders = registry.extension_dirs()
     else:
@@ -519,8 +582,10 @@ def main() -> int:
     if probe.notes:
         header.extend(probe.notes)
 
+    builds: list = []
     for folder in folders:
-        results.append(check_extension(folder, args, published, base, folder.name in changed, blocked))
+        results.append(check_extension(folder, args, published, base, folder.name in changed, blocked, builds))
+    run_builds(builds)
 
     print("Form Extension Registry checks")
     for line in header:
